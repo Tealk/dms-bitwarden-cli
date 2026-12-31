@@ -2532,6 +2532,12 @@ Item {
                   }
                 }
 
+                SshSectionHeader {
+                  visible: modelData.key === "sshAgentMaxClients"
+                  panel: root
+                  text: Tr.text("ADVANCED SETTINGS")
+                }
+
                 // Inert when its dependency is missing, with the reason shown.
                 readonly property bool blocked: !isGroup && root.vault.settingBlocked(modelData)
 

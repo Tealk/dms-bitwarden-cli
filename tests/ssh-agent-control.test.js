@@ -6,7 +6,7 @@
 //
 //   node tests/ssh-agent-control.test.js
 
-const { createSuite, loadModule, readPluginSource, repoRoot } = require("./harness")
+const { createSuite, loadModule, readPluginSource, repoRoot, functionBody } = require("./harness")
 const fs = require("fs")
 const os = require("os")
 const path = require("path")
@@ -57,6 +57,17 @@ eq("helper command is empty without a plugin dir", Model.sshAgentHelperCommand("
 // -------------------------------------------------------------------------
 // Minimal environment
 // -------------------------------------------------------------------------
+
+for (const [limits, values] of [
+  [{ clients: 16, pending: 12, wait: 0 }, "16,12,0"],
+  [{ clients: 100, pending: 90, wait: 60 }, "64,32,30"],
+  [{ clients: 3, pending: 10, wait: -1 }, "3,3,2"],
+  [{ clients: 0, pending: "invalid" }, "8,4,2"]
+]) {
+  const configured = Model.sshAgentHelperEnv("/run/user/1000", limits)
+  eq("validated agent limits " + values,
+    [configured.QSBW_MAX_CLIENTS, configured.QSBW_MAX_PENDING, configured.QSBW_BURST_WAIT_SEC].join(","), values)
+}
 
 const env = Model.sshAgentHelperEnv("/run/user/1000")
 eq("helper environment carries only XDG_RUNTIME_DIR", Object.keys(env).sort().join(","), "XDG_RUNTIME_DIR")
@@ -630,7 +641,7 @@ check("termination is a backstop behind a grace period",
   /sshAgentTerminateTimer[\s\S]{0,300}?onTriggered:\s*if \(sshAgentProc\.running\) sshAgentProc\.running = false/.test(panelSrc),
   "nothing terminates a helper that ignores the shutdown request")
 check("starting the helper reopens its control channel",
-  /function startSshAgentHelper\(\)[\s\S]{0,300}?stdinEnabled = true/.test(panelSrc),
+  functionBody(panelSrc, "startSshAgentHelper").includes("sshAgentProc.stdinEnabled = true"),
   "a restarted helper would have no control channel")
 
 processTests().then(() => {

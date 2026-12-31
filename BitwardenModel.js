@@ -5624,10 +5624,16 @@ function sshAgentHelperCommand(pluginDir, source) {
 }
 
 // The helper's whole environment (with `clearEnvironment: true`): it only
-// needs XDG_RUNTIME_DIR, and no credential can leak into it.
-function sshAgentHelperEnv(runtimeDir) {
+// receives the runtime directory and validated, non-secret limits.
+function sshAgentHelperEnv(runtimeDir, limits) {
   if (typeof runtimeDir !== "string" || runtimeDir.charAt(0) !== "/") return null
-  return { XDG_RUNTIME_DIR: runtimeDir }
+  var env = { XDG_RUNTIME_DIR: runtimeDir }
+  if (limits) {
+    env.QSBW_MAX_CLIENTS = String(intSetting("sshAgentMaxClients", limits.clients))
+    env.QSBW_MAX_PENDING = String(Math.min(Number(env.QSBW_MAX_CLIENTS), intSetting("sshAgentMaxPending", limits.pending)))
+    env.QSBW_BURST_WAIT_SEC = String(intSetting("sshAgentBurstWaitSec", limits.wait))
+  }
+  return env
 }
 
 // One control-protocol line to the companion: {v, type, ...fields}.
@@ -7398,6 +7404,16 @@ var SETTINGS_SCHEMA = [
     // Unused with the agent off, and the until-lock grant replaces it.
     shownWhen: function(value) { return value("sshAgentEnabled") && !value("sshAgentApprovalUntilScreenLock") },
     description: "How long one approval covers further signatures from the same process. Grants live only in the helper's memory and never survive a restart." },
+
+  { key: "sshAgentMaxClients", group: "sshAgent", type: "int", label: "Max concurrent connections",
+    min: 1, max: 64, step: 1, defaultValue: 8,
+    description: "Maximum connected SSH clients. Takes effect on SSH agent restart." },
+  { key: "sshAgentMaxPending", group: "sshAgent", type: "int", label: "Max pending signatures",
+    min: 1, max: 32, step: 1, defaultValue: 4,
+    description: "Maximum signatures awaiting approval or unlock. Cannot exceed the connection limit. Takes effect on SSH agent restart." },
+  { key: "sshAgentBurstWaitSec", group: "sshAgent", type: "int", label: "Burst wait timeout",
+    min: 0, max: 30, step: 1, defaultValue: 2,
+    description: "Seconds to wait for a free connection or signing slot. 0 rejects immediately. Takes effect on SSH agent restart." },
 
   { key: "autoSyncMinutes", group: "general", type: "int", label: "Automatically sync every", unit: "minutes",
     min: 0, max: 1440, step: 5, zeroLabel: "Off", defaultValue: 15,

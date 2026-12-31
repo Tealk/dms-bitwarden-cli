@@ -146,6 +146,9 @@ Item {
   readonly property bool sshAgentUnlockOnDemand: Model.boolSetting("sshAgentUnlockOnDemand", setting("sshAgentUnlockOnDemand", false))
   readonly property bool sshAgentApprovalPopup: Model.boolSetting("sshAgentApprovalPopup", setting("sshAgentApprovalPopup", true))
   readonly property bool sshAgentApprovalUntilScreenLock: Model.boolSetting("sshAgentApprovalUntilScreenLock", setting("sshAgentApprovalUntilScreenLock"))
+  readonly property int sshAgentMaxClients: Model.intSetting("sshAgentMaxClients", setting("sshAgentMaxClients"))
+  readonly property int sshAgentMaxPending: Model.intSetting("sshAgentMaxPending", setting("sshAgentMaxPending"))
+  readonly property int sshAgentBurstWaitSec: Model.intSetting("sshAgentBurstWaitSec", setting("sshAgentBurstWaitSec"))
   readonly property int sshAgentApprovalWindowSec: Model.intSetting("sshAgentApprovalWindowSec", setting("sshAgentApprovalWindowSec"))
 
   // State
@@ -969,7 +972,10 @@ Item {
   // replace the binary under a running shell).
   property var sshAgentHelper: Model.uninspectedHelper()
 
-  readonly property bool sshAgentSupervisable: sshAgentEnabled
+  property bool sshAgentRestartPending: false
+  readonly property bool sshAgentCanRestart: sshAgentSupervisable && sshAgentPhase === "ready"
+    && sshAgentProc.running && !sshAgentLoadActive && sshTotalPendingCount === 0
+  readonly property bool sshAgentSupervisable: sshAgentEnabled && !sshAgentRestartPending
     && sshAgentPluginDir !== "" && sshAgentRuntimeDir !== ""
     // A helper that fails inspection disables this feature and nothing else:
     // no supervisor, so no socket, no FIFO, and no agent branch in the vault
@@ -2490,7 +2496,17 @@ Item {
   // CRASH_LOOP.
   property int sshAgentPendingExitCode: 0
 
+  function restartSshAgent() {
+    // Pause supervision, not the saved setting: leave client routing alone.
+    if (root.sshAgentCanRestart) root.sshAgentRestartPending = true
+  }
+
   function onSshAgentHelperExited(exitCode) {
+    if (root.sshAgentRestartPending) {
+      // Only resume once the old process has released its socket and lock.
+      root.sshAgentRestartPending = false
+      return
+    }
     var command = Model.sshAgentLockProbeCommand(root.sshAgentRuntimeDir)
     if ((root.sshAgentPhase !== "starting" && root.sshAgentPhase !== "handshaking")
         || !command || sshAgentLockProbeProc.running) {
@@ -2510,7 +2526,16 @@ Item {
     }
   }
 
+  // Keep the UI queue matched to the running helper while settings are edited.
+  property int sshActivePendingLimit: 4
+
   function startSshAgentHelper() {
+    var env = Model.sshAgentHelperEnv(root.sshAgentRuntimeDir, {
+      clients: root.sshAgentMaxClients, pending: root.sshAgentMaxPending, wait: root.sshAgentBurstWaitSec
+    })
+    if (!env) return
+    root.sshActivePendingLimit = Number(env.QSBW_MAX_PENDING)
+    sshAgentProc.environment = env
     sshAgentTerminateTimer.stop()
     // Reopen stdin (the control channel) closed by a previous stop.
     sshAgentProc.stdinEnabled = true
@@ -2883,7 +2908,7 @@ Item {
       }
       if (adoptSshPrompt(message)) return
       if (root.sshPrompt !== null) {
-        root.sshPromptQueue = Model.sshAgentEnqueuePrompt(root.sshPromptQueue, message, 4)
+        root.sshPromptQueue = Model.sshAgentEnqueuePrompt(root.sshPromptQueue, message, root.sshActivePendingLimit)
         return
       }
       showSshApproval(message)
@@ -2895,7 +2920,7 @@ Item {
         return
       }
       if (root.sshUnlockRequest !== null) {
-        root.sshUnlockQueue = Model.sshAgentEnqueuePrompt(root.sshUnlockQueue, message, 4)
+        root.sshUnlockQueue = Model.sshAgentEnqueuePrompt(root.sshUnlockQueue, message, root.sshActivePendingLimit)
         return
       }
       root.sshUnlockRaw = message
@@ -5661,6 +5686,9 @@ Item {
       case "sshAgentUnlockOnDemand": return sshAgentUnlockOnDemand
       case "sshAgentApprovalPopup": return sshAgentApprovalPopup
       case "sshAgentApprovalUntilScreenLock": return sshAgentApprovalUntilScreenLock
+      case "sshAgentMaxClients": return sshAgentMaxClients
+      case "sshAgentMaxPending": return sshAgentMaxPending
+      case "sshAgentBurstWaitSec": return sshAgentBurstWaitSec
       case "sshAgentApprovalWindowSec": return sshAgentApprovalWindowSec
     }
     return entry.type === "bool" ? Model.boolSetting(entry.key, setting(entry.key, entry.defaultValue)) : Number(setting(entry.key, 0))
@@ -9187,13 +9215,12 @@ Item {
 
   // The SSH companion: tracked, non-detached, so it dies with the shell and
   // owns the child (stdin EOF tells it to drop its keys and exit). Its
-  // environment is cleared to just XDG_RUNTIME_DIR; it runs no `bw`.
+  // environment is limited to XDG_RUNTIME_DIR and concurrency settings; it runs no `bw`.
   Process {
     id: sshAgentProc
     // The candidate the inspection accepted.
     command: Model.sshAgentHelperCommand(root.sshAgentPluginDir, root.sshAgentHelper.source)
     clearEnvironment: true
-    environment: Model.sshAgentHelperEnv(root.sshAgentRuntimeDir) || ({})
     stdinEnabled: true
     // Attached from the start, so `ready` cannot be missed.
     stdout: SplitParser {

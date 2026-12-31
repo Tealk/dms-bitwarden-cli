@@ -48,6 +48,23 @@ Column {
     }
   }
 
+  Button {
+    visible: vault.sshAgentEnabled
+    enabled: vault.sshAgentCanRestart
+    bordered: true
+    iconText: "󰑐"
+    text: Tr.text("Restart SSH agent")
+    fontFamily: panel.fontFamily
+    fontSize: Style.font.bodySmall
+    onClicked: vault.restartSshAgent()
+  }
+
+  SshCaption {
+    panel: section.panel
+    visible: vault.sshAgentEnabled
+    text: Tr.text("Restarting applies the new limits and clears all SSH approvals.")
+  }
+
   // Which helper is running (shipped or local build).
   SshCaption {
     panel: section.panel

@@ -322,15 +322,17 @@ async fn run() -> Result<(), ()> {
     let listener = runtime.bind_socket().map_err(|_| ())?;
     let (output_tx, output_rx) = mpsc::channel(CONTROL_OUTPUT_CAPACITY);
     let output_task = tokio::spawn(write_output(output_rx));
-    let (events_tx, mut events_rx) = mpsc::channel::<ClientEvent>(8);
+    let limits = server::Limits::from_env();
+    let (events_tx, mut events_rx) = mpsc::channel::<ClientEvent>(limits.clients);
     let (load_tx, mut load_rx) = mpsc::channel(1);
-    let server = tokio::spawn(server::run(listener, events_tx));
+    let server = tokio::spawn(server::run(listener, events_tx, limits));
 
     let socket = runtime.socket_path().to_string_lossy().into_owned();
     let fifo = runtime.runtime().fifo_path().to_string_lossy().into_owned();
     let mut control = ControlReader::new();
     let mut store = KeyStore::new();
-    let mut approvals = ApprovalManager::new(rustix::process::geteuid().as_raw());
+    let mut approvals =
+        ApprovalManager::with_limit(rustix::process::geteuid().as_raw(), limits.pending);
     let mut pending = HashMap::<RequestId, PendingSign>::new();
     let mut held = HashMap::<RequestId, HeldSign>::new();
     let mut held_identities: Option<HeldIdentities> = None;

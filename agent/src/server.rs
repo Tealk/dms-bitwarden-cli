@@ -1,5 +1,6 @@
 //! Bounded Unix-socket client transport for the single-owner state loop.
 
+use crate::approvals::{DEFAULT_PENDING, MAX_PENDING};
 use crate::peer::PeerContext;
 use crate::protocol::{self, AgentRequest, SessionBinding, MAX_FRAME_LEN};
 use std::sync::Arc;
@@ -8,7 +9,34 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{mpsc, oneshot, Semaphore};
 use tokio::time::{timeout, Duration};
 
-pub const MAX_CLIENTS: usize = 8;
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    pub clients: usize,
+    pub pending: usize,
+    wait: Duration,
+}
+
+impl Limits {
+    pub fn from_env() -> Self {
+        Self::read(|key| std::env::var(key).ok())
+    }
+
+    fn read(get: impl Fn(&str) -> Option<String>) -> Self {
+        let bounded = |key, min, max, fallback| {
+            get(key)
+                .and_then(|v| v.parse::<usize>().ok())
+                .filter(|&n| n >= min)
+                .unwrap_or(fallback)
+                .min(max)
+        };
+        let clients = bounded("QSBW_MAX_CLIENTS", 1, 64, 8);
+        Self {
+            clients,
+            pending: bounded("QSBW_MAX_PENDING", 1, MAX_PENDING, DEFAULT_PENDING).min(clients),
+            wait: Duration::from_secs(bounded("QSBW_BURST_WAIT_SEC", 0, 30, 2) as u64),
+        }
+    }
+}
 /// Socket I/O timeouts; machine-speed, independent of human answers.
 pub const CLIENT_IO_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a client waits for the state loop. Must exceed
@@ -32,8 +60,9 @@ pub struct ClientEvent {
     pub reply: oneshot::Sender<Vec<u8>>,
 }
 
-pub async fn run(listener: UnixListener, events: mpsc::Sender<ClientEvent>) {
-    let permits = Arc::new(Semaphore::new(MAX_CLIENTS));
+pub async fn run(listener: UnixListener, events: mpsc::Sender<ClientEvent>, limits: Limits) {
+    let permits = Arc::new(Semaphore::new(limits.clients));
+    let signing = Arc::new(Semaphore::new(limits.pending));
     loop {
         let stream = match listener.accept().await {
             Ok((stream, _)) => stream,
@@ -44,19 +73,25 @@ pub async fn run(listener: UnixListener, events: mpsc::Sender<ClientEvent>) {
                 continue;
             }
         };
-        let Ok(permit) = permits.clone().try_acquire_owned() else {
-            drop(stream);
+        // Leave subsequent connections in the socket backlog, not in new tasks.
+        let Ok(Ok(permit)) = timeout(limits.wait, permits.clone().acquire_owned()).await else {
             continue;
         };
         let events = events.clone();
+        let signing = signing.clone();
         tokio::spawn(async move {
             let _permit = permit;
-            serve_client(stream, events).await;
+            serve_client(stream, events, signing, limits.wait).await;
         });
     }
 }
 
-async fn serve_client(mut stream: UnixStream, events: mpsc::Sender<ClientEvent>) {
+async fn serve_client(
+    mut stream: UnixStream,
+    events: mpsc::Sender<ClientEvent>,
+    signing: Arc<Semaphore>,
+    wait: Duration,
+) {
     let Ok(credentials) = stream.peer_cred() else {
         return;
     };
@@ -111,6 +146,26 @@ async fn serve_client(mut stream: UnixStream, events: mpsc::Sender<ClientEvent>)
             }
             continue;
         }
+        // Reserve capacity through the reply. Listings and binds need no
+        // approval slot. Recheck the executable *after* waiting.
+        let _slot = if matches!(request, AgentRequest::Sign { .. }) {
+            let mut probe = [0_u8; 1];
+            tokio::select! {
+                biased;
+                _ = stream.read(&mut probe) => return,
+                result = timeout(wait, signing.acquire()) => match result {
+                    Ok(Ok(slot)) => Some(slot),
+                    _ => {
+                        if write_response(&mut stream, protocol::failure_response()).await.is_err() {
+                            return;
+                        }
+                        continue;
+                    }
+                },
+            }
+        } else {
+            None
+        };
         // The peer was captured once, at accept. A client may have exec'd
         // another program since, so a signature is never attributed (or
         // grant-scoped) to the original executable: re-read it, and drop the
@@ -182,4 +237,27 @@ async fn write_response(stream: &mut UnixStream, response: Vec<u8>) -> std::io::
         .await
         .map_err(|_| std::io::ErrorKind::TimedOut)??;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn limits_are_bounded_even_without_panel_validation() {
+        let defaults = Limits::read(|_| Some("invalid".into()));
+        assert_eq!(
+            (defaults.clients, defaults.pending, defaults.wait.as_secs()),
+            (8, 4, 2)
+        );
+        let high = Limits::read(|_| Some("999".into()));
+        assert_eq!(
+            (high.clients, high.pending, high.wait.as_secs()),
+            (64, 32, 30)
+        );
+        let low = Limits::read(|_| Some("0".into()));
+        assert_eq!((low.clients, low.pending, low.wait.as_secs()), (8, 4, 0));
+        let single = Limits::read(|key| (key == "QSBW_MAX_CLIENTS").then(|| "1".into()));
+        assert_eq!(single.pending, 1);
+    }
 }

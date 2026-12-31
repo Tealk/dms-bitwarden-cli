@@ -809,10 +809,10 @@ check("the panel declares total pending counts",
     && /readonly property int sshUnlockPendingCount:/.test(panelSrc),
   "sshPendingCount or sshUnlockPendingCount is missing")
 check("multiple concurrent approval requests are queued",
-  /root\.sshPromptQueue = Model\.sshAgentEnqueuePrompt\(root\.sshPromptQueue, message, 4\)/.test(panelSrc),
+  /root\.sshPromptQueue = Model\.sshAgentEnqueuePrompt\(root\.sshPromptQueue, message, root\.sshActivePendingLimit\)/.test(panelSrc),
   "concurrent approvals are not queued")
 check("multiple concurrent unlock requests are queued",
-  /root\.sshUnlockQueue = Model\.sshAgentEnqueuePrompt\(root\.sshUnlockQueue, message, 4\)/.test(panelSrc),
+  /root\.sshUnlockQueue = Model\.sshAgentEnqueuePrompt\(root\.sshUnlockQueue, message, root\.sshActivePendingLimit\)/.test(panelSrc),
   "concurrent unlocks are not queued")
 check("advancing an approval dequeues the next prompt",
   /function advanceSshPrompt\(\)[\s\S]{0,400}?Model\.sshAgentDequeuePrompt\(root\.sshPromptQueue\)/.test(panelSrc),

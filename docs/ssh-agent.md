@@ -13,6 +13,28 @@ Private keys are held only by that helper, in memory. They never reach QML -- th
 
 **Requirements.** Bitwarden CLI `2025.1.2+` for SSH key items; `2026.8.0+` also fixes a bug where one malformed SSH item fails the whole vault list. `jq`, which the plugin already needs. For the DMS port, build the helpers locally with `./scripts/build-helpers.sh` from the plugin checkout before enabling it, and rebuild after updates. Only `agent/target/debug/qs-bitwarden-ssh-agent` is eligible; inherited repository binaries are never probed or launched. A missing, corrupt, protocol-incompatible, wrong-architecture, non-executable or self-test-failing helper disables **only** this feature, names the reason under **SSH AGENT STATUS**, and leaves the rest of the plugin working.
 
+#### Parallel SSH clients
+
+Under **Settings → SSH Agent → Advanced Settings**, configure the following
+limits. Rebuild the SSH helper after updating its source. Saved settings apply
+the next time the agent starts. Click **Restart SSH agent** under **SSH Agent
+Status** to apply them without restarting DMS or changing client routing.
+This clears all SSH approvals. Wait for key loading and pending prompts to finish first.
+
+| Setting | Default | Range |
+| --- | ---: | ---: |
+| Max concurrent connections | 8 | 1–64 |
+| Max pending signatures | 4 | 1–32 |
+| Burst wait timeout | 2 seconds | 0–30 seconds |
+
+Each connection can have one outstanding signature, so the effective signing
+limit is the smaller of the two limits. For example, for ten parallel Ansible
+workers, try 16 connections, 12 pending signatures and a 5-second wait.
+
+The timeout applies separately to obtaining a connection slot and a signing
+slot. Zero rejects immediately when full. Other clients can wait in the OS
+socket backlog. Waiting does not grant approval or retry a signature.
+
 #### Pointing SSH clients at it
 
 The helper binds `$XDG_RUNTIME_DIR/qs-bitwarden-cli/ssh-agent.sock` (mode `600`, in a `700` directory) and never reads `SSH_AUTH_SOCK` itself -- that variable is how *clients* find an agent. The panel offers **Route SSH Clients Here**, which writes exactly one file:
@@ -35,7 +57,7 @@ Every signature asks first. The prompt names the key, its `SHA256:` fingerprint,
 
 By default, that prompt appears in a transient card centered on your active screen (**Use centered approval popup**, `sshAgentApprovalPopup`). If you prefer prompts to open the anchored Bitwarden panel instead, disable this setting in Settings or config (`"sshAgentApprovalPopup": false`). If the vault is locked, the card first explains that it must be unlocked and offers the configured PIN, fingerprint, and master-password methods. Unlocking does not approve anything; the same card then changes to the signing question. Escape or a click outside the card denies the request, and keyboard focus starts on **Deny** rather than an approval action.
 
-When multiple SSH requests arrive concurrently (such as parallel `git fetch` or `git submodule` tasks), requests are queued in order (up to 4 deep, matching helper capacity). A badge indicates **1 of N** requests. Answering or denying advances to the next request in the queue. Clicking **Deny all (N)** or pressing `Shift+Escape` dismisses all pending requests immediately. If an SSH client aborts while queued, it is removed automatically. A login grant covers one server, so `ssh` to several nodes at once asks once per node. When every waiting request uses the same key, program and kind of signature and differs at most by server, a third row answers them together: **Approve all once (N)**, or **Approve all until lock (N)** (**Approve all for 2m (N)** with timed approvals), which gives each request the same grant as the button above it. The two buttons above it still answer only the request shown. It is never offered for unrecognised data.
+When multiple SSH requests arrive concurrently (such as parallel `git fetch` or `git submodule` tasks), requests are queued in order (up to the configured signing limit, four by default). A badge indicates **1 of N** requests. Answering or denying advances to the next request in the queue. Clicking **Deny all (N)** or pressing `Shift+Escape` dismisses all pending requests immediately. If an SSH client aborts while queued, it is removed automatically. A login grant covers one server, so `ssh` to several nodes at once asks once per node. When every waiting request uses the same key, program and kind of signature and differs at most by server, a third row answers them together: **Approve all once (N)**, or **Approve all until lock (N)** (**Approve all for 2m (N)** with timed approvals), which gives each request the same grant as the button above it. The two buttons above it still answer only the request shown. It is never offered for unrecognised data.
 
 - **Approve once** signs this request and nothing further.
 - **Approve for this program · 2m** also covers later requests from the same executable with the same key, for `sshAgentApprovalWindowSec` seconds (default `120`, maximum `900`, `0` to ask every time). Git spawns a fresh `ssh-keygen -Y sign` for every commit it signs, so this is what makes a twenty-commit rebase one prompt instead of twenty. The grant matches on your UID, the executable path captured at approval, and the key -- deliberately not the pid, which changes with every commit.

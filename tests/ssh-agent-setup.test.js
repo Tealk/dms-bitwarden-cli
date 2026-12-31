@@ -20,10 +20,13 @@ const manifestEntry = key => manifestSchema.find(e => e.key === key)
 const modelEntry = key => Model.settingSchemaEntry(key)
 
 // -------------------------------------------------------------------------
-// The four settings, consistent across manifest, model schema and defaults
+// SSH settings, consistent across manifest, model schema and defaults
 // -------------------------------------------------------------------------
 
 const expected = [
+  { key: "sshAgentMaxClients", type: "int", manifestType: "integer", defaultValue: 8 },
+  { key: "sshAgentMaxPending", type: "int", manifestType: "integer", defaultValue: 4 },
+  { key: "sshAgentBurstWaitSec", type: "int", manifestType: "integer", defaultValue: 2 },
   { key: "sshAgentEnabled", type: "bool", manifestType: "boolean", defaultValue: false },
   { key: "sshAgentUnlockOnDemand", type: "bool", manifestType: "boolean", defaultValue: false },
   { key: "sshAgentApprovalPopup", type: "bool", manifestType: "boolean", defaultValue: true },
@@ -88,7 +91,7 @@ check("there is an SSH Agent settings group", !!sshGroup, JSON.stringify(Model.S
 const grouped = Model.groupedSettings()
 eq("grouping still covers every schema entry", grouped.length, Model.SETTINGS_SCHEMA.length)
 const sshRows = grouped.filter(e => e.group === "sshAgent")
-eq("the SSH Agent group holds exactly the five settings", sshRows.length, 5)
+eq("the SSH Agent group holds all eight settings", sshRows.length, 8)
 eq("the group header is drawn once", sshRows.filter(e => e.groupLabel).length, 1)
 eq("the enabled toggle leads the group", sshRows[0].key, "sshAgentEnabled")
 check("grouping did not mutate the schema",
@@ -118,7 +121,7 @@ for (const [label, deps, checked] of [
   const settings = rows.filter(e => e.kind === "setting")
   const headers = rows.filter(e => e.kind === "group")
   eq(`${label} hides the SSH settings`, rows.filter(e => e.group === "sshAgent").length, 0)
-  eq(`${label} keeps every other setting`, settings.length, Model.SETTINGS_SCHEMA.length - 5)
+  eq(`${label} keeps every other setting`, settings.length, Model.SETTINGS_SCHEMA.length - sshRows.length)
   check(`${label} still draws every remaining group header`,
     headers.length === new Set(settings.map(e => e.group)).size,
     JSON.stringify(headers.map(e => e.label)))

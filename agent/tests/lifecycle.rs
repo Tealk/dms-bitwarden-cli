@@ -1090,6 +1090,55 @@ fn a_login_grant_covers_only_the_server_it_was_approved_for() {
     agent.shutdown();
 }
 
+#[test]
+fn ten_parallel_logins_wait_for_approval_capacity() {
+    parallel_logins(TestAgent::start(), 1);
+}
+
+#[test]
+fn configured_limits_allow_ten_simultaneous_prompts() {
+    parallel_logins(
+        TestAgent::with_env(&[
+            ("QSBW_MAX_CLIENTS", "16"),
+            ("QSBW_MAX_PENDING", "12"),
+            ("QSBW_BURST_WAIT_SEC", "0"),
+        ]),
+        10,
+    );
+}
+
+fn parallel_logins(mut agent: TestAgent, batch: usize) {
+    let key = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).unwrap();
+    let blob = key.public_key().to_bytes().unwrap();
+    agent.load_key(&key, 1, "0123456789abcdef0123456789abcdef");
+    let request = sign_request_for(&blob, &login_data(b"root", &blob));
+    let mut clients = Vec::new();
+    for _ in 0..10 {
+        let mut stream = UnixStream::connect(&agent.socket).unwrap();
+        stream.write_all(&request).unwrap();
+        clients.push(std::thread::spawn(move || read_agent_frame(&mut stream)));
+    }
+    // Keep the first four approvals pending while the remaining clients arrive.
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    for _ in 0..10 / batch {
+        let mut ids = Vec::new();
+        for _ in 0..batch {
+            let prompt = agent.read();
+            assert_eq!(prompt["type"], "approval_required");
+            ids.push(prompt["requestId"].as_u64().unwrap());
+        }
+        for id in ids {
+            agent.send(&format!(
+                r#"{{"v":2,"type":"approve","requestId":{id},"grantSeconds":0}}"#
+            ));
+        }
+    }
+    for client in clients {
+        assert_eq!(client.join().unwrap()[4], 14);
+    }
+    agent.shutdown();
+}
+
 /// A grant for Git signatures does not cover a login from the same program.
 #[test]
 fn a_grant_covers_only_the_kind_of_signature_it_was_given_for() {
@@ -1501,10 +1550,15 @@ struct TestAgent {
 
 impl TestAgent {
     fn start() -> Self {
+        Self::with_env(&[])
+    }
+
+    fn with_env(env: &[(&str, &str)]) -> Self {
         let temp = TempDir::new();
         let executable = env!("CARGO_BIN_EXE_qs-bitwarden-ssh-agent");
         let mut child = Command::new(executable)
             .env_clear()
+            .envs(env.iter().copied())
             .env("XDG_RUNTIME_DIR", &temp.0)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

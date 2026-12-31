@@ -5,7 +5,8 @@ use crate::peer::PeerContext;
 use crate::protocol::SignKind;
 
 /// Requests pending approval and held for an unlock, counted together.
-pub const MAX_PENDING: usize = 4;
+pub const DEFAULT_PENDING: usize = 4;
+pub const MAX_PENDING: usize = 32;
 /// How long a person has to answer a prompt. Two minutes, since 30 s expired
 /// while users were still reading (each expiry counts toward the cooldown).
 /// Client disconnects, watched while pending, reclaim resources sooner.
@@ -118,13 +119,19 @@ pub struct ApprovalManager {
     expected_uid: u32,
     next_id: RequestId,
     next_grant_id: GrantId,
+    pending_limit: usize,
     pending: Vec<Pending>,
     grants: Vec<Grant>,
 }
 
 impl ApprovalManager {
     pub fn new(expected_uid: u32) -> Self {
+        Self::with_limit(expected_uid, DEFAULT_PENDING)
+    }
+
+    pub fn with_limit(expected_uid: u32, limit: usize) -> Self {
         Self {
+            pending_limit: limit.clamp(1, MAX_PENDING),
             expected_uid,
             next_id: 1,
             next_grant_id: 1,
@@ -155,7 +162,7 @@ impl ApprovalManager {
                 public_blob: public_blob.to_vec(),
             }));
         }
-        if self.pending.len() >= MAX_PENDING {
+        if self.pending.len() >= self.pending_limit {
             return Err(ApprovalError::QueueFull);
         }
         let id = self.next_id;
@@ -301,7 +308,7 @@ impl ApprovalManager {
 
     /// Remaining capacity across pending and held requests (four in total).
     pub fn capacity_remaining(&self, held: usize) -> usize {
-        MAX_PENDING.saturating_sub(self.pending.len() + held)
+        self.pending_limit.saturating_sub(self.pending.len() + held)
     }
 
     pub fn pending_count(&self) -> usize {
