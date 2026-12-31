@@ -2599,6 +2599,16 @@ Item {
   // The last announced grants, and a view re-derived each tick so countdowns
   // move and lapsed grants disappear.
   property var sshGrantsAnnounced: []
+  // Session-only: never persist consent or issue a reusable helper grant.
+  property bool sshAllowAllUntilLock: false
+  readonly property bool sshSessionAvailable: status === "unlocked" && session !== ""
+    && !screenIsLocked && sshAgentEnabled && sshAgentPhase === "ready"
+  onSshSessionAvailableChanged: if (!sshSessionAvailable) sshAllowAllUntilLock = false
+
+  function allowSshUntilLock() {
+    if (sshSessionAvailable && !sshPrompt && !sshUnlockRequest)
+      sshAllowAllUntilLock = true
+  }
   property double sshGrantTick: 0
   readonly property var sshGrants: Model.sshAgentGrantsAt(sshGrantsAnnounced, sshGrantTick)
   property var sshCooldown: Model.sshAgentCooldownInitial()
@@ -2853,6 +2863,7 @@ Item {
   }
 
   function revokeAllSshGrants() {
+    root.sshAllowAllUntilLock = false
     sshAgentWrite(Model.sshAgentRevokeGrantsLine())
   }
 
@@ -2879,6 +2890,10 @@ Item {
       // Refuse now rather than let the client wait out the deadline.
       if (!sshAgentMayPrompt()) {
         sshAgentWrite(Model.sshAgentDenyLine(message.requestId))
+        return
+      }
+      if (root.sshAllowAllUntilLock && root.sshSessionAvailable) {
+        sshAgentWrite(Model.sshAgentApproveLine(message.requestId, 0))
         return
       }
       if (adoptSshPrompt(message)) return
@@ -3064,6 +3079,7 @@ Item {
   // Every vault transition reaches the companion here: deny first, cancel work
   // in flight, then lock. Never waits on the helper.
   function applySshAgentLifecycle(event) {
+    if (event !== "startup") root.sshAllowAllUntilLock = false
     var action = Model.sshAgentLifecycleTransition(event, sshAgentVaultContext())
 
     if (action.cancelLoad) cancelSshAgentLoad()

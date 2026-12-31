@@ -874,4 +874,26 @@ for (const suppliedToken of [undefined, "", "old-group", "current-group"]) {
   if (accepted) eq("bulk answers exactly the consented IDs", writes.map(x => x.requestId).join(","), "1,2")
 }
 
+{
+  const source = read("Service.qml")
+  const root = { sshSessionAvailable: true, sshAllowAllUntilLock: false, sshPrompt: null }
+  const writes = []
+  const dispatch = new Function("root", "Model", "sshAgentMayPrompt", "sshAgentWrite",
+    "adoptSshPrompt", "showSshApproval", functionBody(source, "onSshAgentMessage") +
+    "; return onSshAgentMessage")(root, Model, () => root.sshSessionAvailable,
+      line => writes.push(JSON.parse(line)), () => false, () => writes.push({ type: "prompt" }))
+  const request = { type: "approval_required", requestId: 71, forwarded: true, grantOffered: false }
+  dispatch(request)
+  eq("global access defaults off", writes.pop().type, "prompt")
+  root.sshAllowAllUntilLock = true
+  dispatch(request)
+  dispatch({ ...request, requestId: 72, processPath: "/another/program" })
+  eq("session answers different clients individually", writes.map(x => x.requestId).join(","), "71,72")
+  check("session creates no reusable helper grants", writes.every(x => x.type === "approve" && x.grantSeconds === 0 && !x.untilScreenLock))
+  root.sshSessionAvailable = false
+  dispatch(request)
+  eq("lock takes precedence over consent", writes.pop().type, "deny")
+  check("loss of session clears consent before unlock", source.includes("onSshSessionAvailableChanged: if (!sshSessionAvailable) sshAllowAllUntilLock = false"))
+}
+
 done()

@@ -23,10 +23,16 @@ A six-digit PIN still has limited offline resistance: upstream estimates about
 FIDO2 is optional and requires an existing pam-u2f registration in
 `/etc/fido2/fido2`; this plugin does not enroll keys or modify system PAM.
 
-SSH grants are scoped to the key, program, signature purpose, and (for login)
+By default, SSH grants are scoped to the key, program, signature purpose, and (for login)
 the bound server. Forwarded or unrecognized requests permit a single signature
 only. The optional **until screen lock** grant is retained and is revoked by
 DMS screen locking even when automatic vault locking is disabled.
+
+In the unlocked panel under **Settings → SSH Agent**, **Allow all SSH until lock**
+automatically approves new signing requests for every loaded key, including
+forwarded and unrecognized requests. Only use this if you trust every client
+with access to the agent socket. Revoke it there at any time. It survives sync
+but not a vault lock, desktop lock, account change or agent restart.
 
 
 A Bitwarden and Vaultwarden plugin for DankMaterialShell, maintained by [coldi1337](https://github.com/coldi1337). Based on [Elevate08/qs-bitwarden-cli](https://github.com/Elevate08/qs-bitwarden-cli) by David Spencer. MIT licensed.

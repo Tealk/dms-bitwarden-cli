@@ -18,6 +18,43 @@ Column {
 
   Item { width: parent.width; height: Style.space(10) }
 
+  Row {
+    width: parent.width
+    spacing: Style.space(12)
+
+    Column {
+      width: parent.width - sessionSwitch.width - parent.spacing
+      spacing: Style.space(2)
+
+      SshCaption {
+        panel: section.panel
+        text: Tr.text("Allow all SSH until lock")
+        color: sessionSwitch.interactive ? panel.fg : panel.dim
+        font.pixelSize: Style.font.body
+      }
+
+      SshCaption {
+        panel: section.panel
+        text: Tr.text("All programs, including forwarded clients, can use every loaded SSH key without asking. This switch turns off when the vault or screen locks and stays off after unlocking.")
+      }
+    }
+
+    ToggleSwitch {
+      id: sessionSwitch
+      anchors.verticalCenter: parent.verticalCenter
+      checked: vault.sshAllowAllUntilLock
+      interactive: checked || (vault.sshSessionAvailable && !vault.sshPrompt && !vault.sshUnlockRequest)
+      foreground: panel.fg
+      opacity: interactive ? 1 : 0.45
+      onToggled: {
+        if (checked) vault.sshAllowAllUntilLock = false
+        else vault.allowSshUntilLock()
+      }
+    }
+  }
+
+  Item { width: parent.width; height: Style.space(10) }
+
   SshSectionHeader {
     panel: section.panel
     text: Tr.text("SSH AGENT STATUS")
@@ -218,7 +255,7 @@ Column {
   }
 
   Button {
-    visible: vault.sshGrants.length > 1
+    visible: vault.sshGrants.length > 1 || (vault.sshAllowAllUntilLock && vault.sshGrants.length > 0)
     text: Tr.text("Revoke All Approvals")
     iconText: "󰩹"
     tooltipText: Tr.text("Drop every live approval; the next signature asks again")
