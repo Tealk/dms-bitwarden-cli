@@ -886,11 +886,22 @@ for (const suppliedToken of [undefined, "", "old-group", "current-group"]) {
   dispatch(request)
   eq("global access defaults off", writes.pop().type, "prompt")
   root.sshAllowAllUntilLock = true
+  root.sshUnlockRequest = null
+  root.sshUnlockQueue = []
+  root.sshPromptQueue = []
+  for (const reason of ["list-identities", "sign"]) {
+    dispatch({ type: "unlock_required", requestId: 70, reason })
+    dispatch({ type: "request_cancelled", requestId: 70, reason: "released" })
+    check("silent reload during session approval: " + reason,
+      root.sshUnlockRequest === null && !root.sshUnlockQueue.length && !writes.length)
+  }
   dispatch(request)
   dispatch({ ...request, requestId: 72, processPath: "/another/program" })
   eq("session answers different clients individually", writes.map(x => x.requestId).join(","), "71,72")
   check("session creates no reusable helper grants", writes.every(x => x.type === "approve" && x.grantSeconds === 0 && !x.untilScreenLock))
   root.sshSessionAvailable = false
+  dispatch({ type: "unlock_required", requestId: 73, reason: "sign" })
+  eq("screen lock still cancels held requests", writes.pop().type, "unlock_cancelled")
   dispatch(request)
   eq("lock takes precedence over consent", writes.pop().type, "deny")
   check("loss of session clears consent before unlock", source.includes("onSshSessionAvailableChanged: if (!sshSessionAvailable) sshAllowAllUntilLock = false"))

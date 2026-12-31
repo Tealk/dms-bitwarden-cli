@@ -2916,6 +2916,10 @@ Item {
         sshAgentWrite(Model.sshAgentUnlockCancelledLine(message.requestId))
         return
       }
+      // The vault is already unlocked. Let the helper finish reloading keys
+      // silently; it answers listings and resubmits signatures for approval.
+      // Recheck consent on that new request, not on the held request ID.
+      if (root.sshAllowAllUntilLock && root.sshSessionAvailable) return
       if (root.sshUnlockRequest !== null) {
         root.sshUnlockQueue = Model.sshAgentEnqueuePrompt(root.sshUnlockQueue, message, 4)
         return
