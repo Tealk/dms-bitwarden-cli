@@ -2763,6 +2763,13 @@ Item {
     syncLoginFieldsToState()
   }
 
+  function approveSshAndFuture(batchToken) {
+    if (!root.sshPrompt || !root.sshSessionAvailable || !batchToken
+        || batchToken !== root.sshApprovalBatchToken || !sshAgentMayPrompt()) return
+    root.sshAllowAllUntilLock = true
+    approveSshRequest(0)
+  }
+
   function approveSshRequest(grantSeconds, untilScreenLock) {
     if (!sshPrompt) return
     sshAgentWrite(Model.sshAgentApproveLine(sshPrompt.requestId, grantSeconds, untilScreenLock === true && sshPrompt.grantUntilScreenLock === true))

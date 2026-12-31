@@ -30,7 +30,9 @@ DMS screen locking even when automatic vault locking is disabled.
 
 In the unlocked panel under **Settings → SSH Agent**, **Allow all SSH until lock**
 automatically approves new signing requests for every loaded key, including
-forwarded and unrecognized requests. Only use this if you trust every client
+forwarded and unrecognized requests. **Approve this and all future SSH requests**
+in the signing prompt also enables this switch and approves the displayed request.
+Other requests already queued still need a decision. Only use this if you trust every client
 with access to the agent socket. Revoke it there at any time. It survives sync
 but not a vault lock, desktop lock, account change or agent restart.
 

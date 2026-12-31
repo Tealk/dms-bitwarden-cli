@@ -1,5 +1,7 @@
 {
   "bitwarden": {
+    "Approve this and all future SSH requests": "Diese und alle künftigen SSH-Anfragen erlauben",
+    "All programs and keys, including forwarded requests, until the vault or screen locks or you turn it off in SSH Agent settings.": "Gilt für alle Programme und Schlüssel, auch bei Agent-Weiterleitung, bis du den Tresor oder Bildschirm sperrst oder die Freigabe in den SSH-Agent-Einstellungen ausschaltest.",
     "Allow all SSH until lock": "Alle SSH-Anfragen bis zur Sperre erlauben",
     "All programs, including forwarded clients, can use every loaded SSH key without asking. This switch turns off when the vault or screen locks and stays off after unlocking.": "Alle Programme, auch über Agent-Weiterleitung, können jeden geladenen SSH-Schlüssel ohne Rückfrage nutzen. Der Schalter geht bei einer Tresor- oder Bildschirmsperre aus und bleibt nach dem Entsperren aus.",
     "A helper was built from older plugin source or has no build record. Rebuild it from trusted source.": "Ein Hilfsprogramm wurde aus älterem Plugin-Quellcode gebaut oder hat keinen Build-Nachweis. Baue es aus vertrauenswürdigem Quellcode neu.",

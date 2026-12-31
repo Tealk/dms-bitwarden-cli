@@ -896,4 +896,24 @@ for (const suppliedToken of [undefined, "", "old-group", "current-group"]) {
   check("loss of session clears consent before unlock", source.includes("onSshSessionAvailableChanged: if (!sshSessionAvailable) sshAllowAllUntilLock = false"))
 }
 
+{
+  const root = { sshPrompt: {}, sshApprovalBatchToken: "current", sshSessionAvailable: true, sshAllowAllUntilLock: false }
+  const approvals = []
+  let allowed = true
+  const approve = new Function("root", "sshAgentMayPrompt", "approveSshRequest",
+    functionBody(read("Service.qml"), "approveSshAndFuture") + "; return approveSshAndFuture")(
+      root, () => allowed, seconds => approvals.push(seconds))
+  approve("stale")
+  allowed = false
+  approve("current")
+  allowed = true
+  root.sshSessionAvailable = false
+  approve("current")
+  check("stale, blocked or locked popup cannot grant access", !root.sshAllowAllUntilLock && !approvals.length)
+  root.sshSessionAvailable = true
+  approve("current")
+  check("popup enables session and approves only the displayed request once",
+    root.sshAllowAllUntilLock && approvals.length === 1 && approvals[0] === 0)
+}
+
 done()

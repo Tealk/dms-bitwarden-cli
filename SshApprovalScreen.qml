@@ -345,4 +345,27 @@ Column {
       onClicked: vault.approveAllSshRequests(vault.sshPrompt.grantSeconds, vault.sshPrompt.grantUntilScreenLock === true, screen.armedBatchToken)
     }
   }
+
+  Column {
+    width: parent.width
+    spacing: Style.space(4)
+    visible: vault.sshSessionAvailable === true && !vault.sshAllowAllUntilLock
+
+    ChoiceTile {
+      panel: screen.panel
+      width: parent.width
+      glyph: "󰌋"
+      label: Tr.text("Approve this and all future SSH requests")
+      enabled: screen.armed
+      focusable: screen.armed
+      opacity: screen.armed ? 1 : 0.45
+      Keys.forwardTo: [keyGuard]
+      onClicked: vault.approveSshAndFuture(screen.armedBatchToken)
+    }
+
+    SshCaption {
+      panel: screen.panel
+      text: Tr.text("All programs and keys, including forwarded requests, until the vault or screen locks or you turn it off in SSH Agent settings.")
+    }
+  }
 }
